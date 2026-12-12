@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:search" content="Interactive free-form DC circuit editor. Drag resistors, voltage sources, wires and ground on a canvas, pick E12 resistor and standard voltage presets, and watch nodal analysis results with animated current flow.">
+<title>Circuit Lab · Nodal Analysis</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f7f5;--fg:#1d1d1f;--panel:#fff;--line:#d0d0cc;--wire:#0ea5e9;--accent:#ec4899;--res:#f97316;--src:#7c3aed;--ok:#15803d;--err:#b91c1c;--flow:#facc15}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1c1c1e;--fg:#f2f2f2;--panel:#2a2a2d;--line:#444;--wire:#aaa;--flow:#fbbf24}}
+:root[data-theme="dark"]{--bg:#1c1c1e;--fg:#f2f2f2;--panel:#2a2a2d;--line:#444;--wire:#aaa;--flow:#fbbf24}
+body{margin:0;padding:16px;box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;color:var(--fg);min-height:100vh;background:linear-gradient(120deg,#e0f2fe,#bae6fd,#f0f9ff,#a5d8f5,#dbeafe,#e0f2fe);background-size:300% 300%;animation:bgshift 16s ease infinite}
+:root:root{--bg:#e0f2fe;--fg:#000;--panel:#f0f9ff;--line:#0f172a}
+
+h1{font-size:20px;margin:0 0 12px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:rgba(255,255,255,.7);backdrop-filter:blur(12px);border:1.5px solid #0f172a;border-radius:18px;padding:10px 12px;margin-bottom:14px;box-shadow:0 5px 0 #0f172a}
+.brand{font-weight:800;letter-spacing:.2px;padding:0 6px}
+.grp{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:rgba(255,255,255,.85);border:1.5px solid #0f172a;border-radius:14px;padding:5px}
+.grp.opts{gap:12px;padding:6px 12px}
+button,select,input{font:inherit}
+button{padding:6px 13px;cursor:pointer;border:1.5px solid #0f172a;border-radius:999px;background:#fff;color:#000;font-weight:600;transition:transform .15s,box-shadow .15s}
+button:hover{transform:translateY(-1px);box-shadow:0 3px 0 #0f172a}
+button:active{transform:translateY(1px);box-shadow:none}
+button.wide{background:#fde68a}
+button.active{background:#0f172a;border-color:#0f172a;color:#e0f2fe}
+button.run{background:linear-gradient(120deg,#38bdf8,#0ea5e9);border-color:#0f172a;color:#fff;font-weight:700}
+label.opt{display:flex;gap:4px;align-items:center;font-size:14px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px}
+@media (max-width:880px){.layout{grid-template-columns:1fr}}
+.card{background:color-mix(in srgb,var(--panel) 85%,transparent);backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 8px 30px rgba(120,60,200,.12)}
+#grid{width:100%;height:auto;display:block;touch-action:none;user-select:none;cursor:default}
+#grid .bgline{stroke:var(--line);stroke-width:1;opacity:.45}
+#grid .dot{fill:#fff;stroke:#0f172a;stroke-width:1.5;transform-box:fill-box;transform-origin:center;animation:pulse 2.4s ease-in-out infinite}
+#grid .dot.pending{fill:#fff;stroke:#38bdf8;stroke-width:3}
+#grid .hit{fill:transparent;cursor:pointer}
+#grid .w{stroke:#0f172a;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;fill:none}
+#grid .r{stroke:#0f172a;stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round;fill:none}
+#grid .v{stroke:#0f172a;stroke-width:4;stroke-linecap:round;fill:none}
+#grid .g{stroke:var(--wire);stroke-width:2}
+#grid .vc{fill:#fff;stroke:#0f172a;stroke-width:3;animation:glow 2.2s ease-in-out infinite}
+#grid .flow{stroke:#38bdf8;stroke-width:4;stroke-dasharray:4 14;stroke-linecap:round;fill:none;opacity:0;pointer-events:none;filter:drop-shadow(0 0 3px #7dd3fc)}
+#grid.anim .flow{opacity:.95}
+#grid .lbl{fill:var(--fg);font-size:13px;text-anchor:middle;pointer-events:none}
+#grid .sign{fill:var(--src);font-size:15px;font-weight:700;text-anchor:middle;pointer-events:none}
+#hint{font-size:13px;opacity:.8;margin-top:8px;min-height:1.2em}
+#grid .sel{filter:drop-shadow(0 0 5px var(--accent))}
+#grid .rodd{stroke:#eab308;stroke-width:2;stroke-dasharray:3 3}
+#grid .rot{fill:#fde68a;stroke:#0f172a;stroke-width:2;cursor:grab}
+#grid .rotx{fill:#0f172a;font-size:14px;text-anchor:middle;pointer-events:none}
+#grid .am{stroke:#0f172a;stroke-width:4;fill:none;stroke-linecap:round}
+#grid .vm{stroke:#0f172a;stroke-width:2.5;stroke-dasharray:7 6;fill:none}
+#grid .mt{fill:#fff;stroke:#0f172a;stroke-width:2}
+#grid .mtx{fill:#0f172a;font-size:15px;font-weight:700;text-anchor:middle;pointer-events:none}
+#grid .pwr{fill:#b45309;font-size:12px;font-weight:600}
+#grid .sel-ring{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-dasharray:6 6;animation:spin 2.5s linear infinite;pointer-events:none}
+@keyframes spin{to{stroke-dashoffset:-12}}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.35)}}
+@keyframes glow{0%,100%{filter:drop-shadow(0 0 2px #38bdf8)}50%{filter:drop-shadow(0 0 10px #38bdf8)}}
+@keyframes bgshift{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+@keyframes pop{from{transform:scale(.92);opacity:0}to{transform:none;opacity:1}}
+.insp{position:fixed;z-index:10;width:250px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 12px 40px rgba(60,20,120,.3);font-size:14px;display:none}
+.insp.show{display:block;animation:pop .2s ease-out}
+.insp .btns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+.insp .btns button{border-radius:999px}
+.insp .btns button:last-child{grid-column:1/-1}
+.insp input[type=color]{width:44px;height:28px;border:none;background:none;padding:0}
+.insp select,.insp input[data-act=custom]{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:3px}
+.row{display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:14px;flex-wrap:wrap}
+.row b{width:34px}
+.row input{width:80px;padding:3px 6px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:4px}
+.row select{max-width:130px;padding:3px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:4px}
+pre{font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;margin:0}
+pre.err{color:var(--err)}
+</style>
+</head>
+<body>
+
+<h1>Circuit lab · Nodal analysis</h1>
+
+<header class="bar">
+  <div class="brand">⚡ Circuit Lab</div>
+  <div class="grp">
+    <button data-tool="move" class="active" title="Move and select">✥ Move</button>
+    <button data-tool="wire" title="Wire">━ Wire</button>
+    <button data-tool="resistor" title="Resistor">〰 Resistor</button>
+    <button data-tool="source" title="DC source">⊕ Source</button>
+    <button data-tool="ground" title="Ground">⏚ Ground</button>
+    <button data-tool="ammeter" title="Ammeter">ⓐ Ammeter</button>
+    <button data-tool="voltmeter" title="Voltmeter">Ⓥ Voltmeter</button>
+    <button data-tool="erase" title="Erase">⌫ Erase</button>
+  </div>
+  <div class="grp">
+    <button id="disconnect" class="wide" title="Disconnect the selected part">⛓ Disconnect</button>
+    <button id="example">Example</button>
+    <button id="clear">Clear</button>
+    <button id="run" class="run">▶ Run</button>
+  </div>
+  <div class="grp opts">
+    <label class="opt"><input type="checkbox" id="snap" checked> Snap</label>
+    <label class="opt"><input type="checkbox" id="live" checked> Live</label>
+    <label class="opt"><input type="checkbox" id="anim" checked> Animate</label>
+    <label class="opt"><input type="checkbox" id="pw" checked> Power &amp; net</label>
+  </div>
+</header>
+
+<div class="layout">
+  <div class="card">
+    <svg id="grid" viewBox="0 0 1000 620" role="img" aria-label="Circuit canvas"></svg>
+    <div id="hint"></div>
+  </div>
+  <div>
+    <div class="card" style="margin-bottom:16px"><strong>Parts</strong><div id="elements" style="margin-top:8px"></div></div>
+    <div class="card"><strong>Results</strong><pre id="output" style="margin-top:8px">Press Run to solve.</pre></div>
+  </div>
+</div>
+
+<script>
+// ===================== 1. MODEL =====================
+const W = 1000, H = 620, GRID = 40;
+const PREFIX = { wire: "W", resistor: "R", source: "V", ammeter: "A", voltmeter: "VM" };
+const DEFAULTS = { wire: 0, resistor: 1000, source: 10, ammeter: 0, voltmeter: 0 };
+const HINTS = {
+  move: "Touch a part's terminal or body to select and drag it. Drag the yellow ⟳ handle to rotate it through 360° (15° steps with Snap on).",
+  wire: "Click a point (or empty space), then a second one, to join them with a wire.",
+  resistor: "Click two points (or empty space) to place a resistor.",
+  source: "Click two points to place a DC source. The first click is the + terminal.",
+  ground: "Click a point to toggle ground (the 0 V reference).",
+  erase: "Click a part's midpoint or a ground marker to delete it.",
+  ammeter: "Click two points to put an ideal ammeter in series. It reads the current through it.",
+  voltmeter: "Click two points to place an ideal voltmeter across them. It reads the voltage without loading the circuit.",
+};
+// E12 series, 10 Ω up to 8.2 MΩ; standard DC voltages
+const E12 = [1, 1.2, 1.5, 1.8, 2.2, 2.7, 3.3, 3.9, 4.7, 5.6, 6.8, 8.2];
+const R_PRESETS = [];
+for (const m of [10, 100, 1e3, 1e4, 1e5, 1e6]) for (const b of E12) R_PRESETS.push(+(b * m).toPrecision(3));
+const V_PRESETS = [1.5, 3, 3.3, 5, 9, 12, 15, 18, 24, 48];
+
+const state = {
+  tool: "move",
+  elements: [],          // {id, type:'wire'|'resistor'|'source', a, b, value}; a, b are point ids
+  points: new Map(),     // point id -> {x, y} in canvas pixels
+  grounds: new Set(),    // point ids that are grounded
+  pending: null,         // first point of a two-click placement
+  nextId: 1, pid: 1,
+  sol: null,             // last successful solution {V, I, text}
+  drag: null,
+  sel: null,             // id of the selected element
+};
+
+// ===================== 2. HELPERS =====================
+const $ = id => document.getElementById(id);
+const svg = $("grid");
+const ptOf = id => state.points.get(id);
+const label = e => PREFIX[e.type] + (state.elements.filter(x => x.type === e.type).indexOf(e) + 1);
+const snapV = v => ($("snap").checked ? Math.round(v / GRID) * GRID : v);
+const clampP = (x, y) => ({ x: Math.min(W, Math.max(0, x)), y: Math.min(H, Math.max(0, y)) });
+
+function parseValue(str) {
+  const m = String(str).trim().match(/^([+-]?\d*\.?\d+(?:e[+-]?\d+)?)\s*([kKMmuµnp]?)/);
+  if (!m) return NaN;
+  const mult = { "": 1, k: 1e3, K: 1e3, M: 1e6, m: 1e-3, u: 1e-6, "µ": 1e-6, n: 1e-9, p: 1e-12 }[m[2]];
+  return parseFloat(m[1]) * mult;
+}
+function fmt(v, unit) {
+  if (v === 0) return `0 ${unit}`;
+  const scales = [[1e6, "M"], [1e3, "k"], [1, ""], [1e-3, "m"], [1e-6, "µ"], [1e-9, "n"]];
+  const [s, p] = scales.find(([s]) => Math.abs(v) >= s) || [1e-12, "p"];
+  return `${parseFloat((v / s).toPrecision(4))} ${p}${unit}`;
+}
+const fmtValue = e => fmt(e.value, e.type === "source" ? "V" : "Ω");
+
+// ===================== 3. EDITING =====================
+function addPoint(x, y) {
+  const p = clampP(snapV(x), snapV(y));
+  const id = state.pid++;
+  state.points.set(id, p);
+  return id;
+}
+function setPos(id, x, y) {
+  const p = ptOf(id);
+  if (p) Object.assign(p, clampP(snapV(x), snapV(y)));
+}
+// Returns null on success or an error message.
+function addElement(type, a, b) {
+  if (a === b) return "Pick two different points.";
+  if (state.elements.some(e => (e.a === a && e.b === b) || (e.a === b && e.b === a))) {
+    return "Those two points are already joined by a part.";
+  }
+  state.elements.push({ id: state.nextId++, type, a, b, value: DEFAULTS[type] });
+  return null;
+}
+function removeElement(id) {
+  state.elements = state.elements.filter(e => e.id !== id);
+  refresh();
+}
+function prune() {   // drop points no part or ground uses
+  const used = new Set([state.pending, ...state.grounds]);
+  for (const e of state.elements) { used.add(e.a); used.add(e.b); }
+  for (const id of [...state.points.keys()]) if (!used.has(id)) state.points.delete(id);
+}
+
+// ===================== 4. RENDERING =====================
+const L = (x1, y1, x2, y2, cls) => `<line class="${cls}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+
+// Polyline (as "x,y x,y ...") for a part. Resistors get a zigzag between short leads.
+function path(e) {
+  const A = ptOf(e.a), B = ptOf(e.b);
+  if (e.type !== "resistor") return `${A.x},${A.y} ${B.x},${B.y}`;
+  const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+  const nx = -(B.y - A.y) / len, ny = (B.x - A.x) / len;
+  const f = [[0, 0], [0.3, 0]];
+  for (let i = 1; i <= 5; i++) f.push([0.3 + 0.4 * i / 6, (i % 2 ? 1 : -1) * 11]);
+  f.push([0.7, 0], [1, 0]);
+  return f.map(([t, s]) =>
+    `${(A.x + (B.x - A.x) * t + nx * s).toFixed(1)},${(A.y + (B.y - A.y) * t + ny * s).toFixed(1)}`).join(" ");
+}
+
+// Canvas captions: meters show their reading, parts show their value.
+const caption = e => {
+  const sol = state.sol;
+  if (e.type === "ammeter") return `${label(e)} ${sol ? fmt(sol.I.get(e.id), "A") : "—"}`;
+  if (e.type === "voltmeter") {
+    const r = sol ? sol.vm.get(e.id) : undefined;
+    return `${label(e)} ${r == null ? (sol ? "open" : "—") : fmt(r, "V")}`;
+  }
+  return `${label(e)} ${fmtValue(e)}`;
+};
+const pwText = e => (state.sol ? `P ${fmt(state.sol.P.get(e.id), "W")}` : "");
+
+function render() {
+  let s = "";
+  for (let x = 0; x <= W; x += GRID) s += L(x, 0, x, H, "bgline");
+  for (let y = 0; y <= H; y += GRID) s += L(0, y, W, y, "bgline");
+
+  let hits = "";
+  for (const e of state.elements) {
+    const A = ptOf(e.a), B = ptOf(e.b);
+    const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2;
+    const vert = Math.abs(B.y - A.y) > Math.abs(B.x - A.x);
+    const sel = state.sel === e.id, col = e.color ? ` style="stroke:${e.color}"` : "";
+    s += `<polyline class="${{ wire: "w", resistor: "r", source: "v", ammeter: "am", voltmeter: "vm" }[e.type]}${sel ? " sel" : ""}" points="${path(e)}"${col}/>`;
+    s += `<polyline class="flow" data-flow="${e.id}" points="${path(e)}"/>`;
+    if (e.type === "source") {
+      const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+      const nx = -(B.y - A.y) / len * 14, ny = (B.x - A.x) / len * 14;
+      s += `<circle class="vc" cx="${mx}" cy="${my}" r="14"/>`;
+      s += `<text class="sign" x="${A.x + (B.x - A.x) * 0.2 + nx}" y="${A.y + (B.y - A.y) * 0.2 + ny + 5}">+</text>`;
+      s += `<text class="sign" x="${A.x + (B.x - A.x) * 0.8 + nx}" y="${A.y + (B.y - A.y) * 0.8 + ny + 5}">−</text>`;
+    }
+    if (e.type !== "wire") {
+      s += `<text class="lbl" x="${mx + (vert ? 26 : 0)}" y="${my + (vert ? 4 : -14)}">${caption(e)}</text>`;
+      if ($("pw").checked && state.sol && (e.type === "resistor" || e.type === "source")) {
+        s += `<text class="lbl pwr" x="${mx + (vert ? 26 : 0)}" y="${my + (vert ? 20 : 18)}">${pwText(e)}</text>`;
+      }
+    }
+    if (e.type === "ammeter" || e.type === "voltmeter") {
+      s += `<circle class="mt" cx="${mx}" cy="${my}" r="14"/><text class="mtx" x="${mx}" y="${my + 5}">${e.type === "ammeter" ? "A" : "V"}</text>`;
+    }
+    if (sel) {
+      s += `<circle class="sel-ring" cx="${mx}" cy="${my}" r="22"/>`;
+      // Rotation handle sits 48 px off the midpoint, perpendicular to the part.
+      const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+      const hx = mx - (B.y - A.y) / len * 48, hy = my + (B.x - A.x) / len * 48;
+      hits += `<line class="rodd" x1="${mx}" y1="${my}" x2="${hx}" y2="${hy}"/><circle class="rot" data-rot="${e.id}" cx="${hx}" cy="${hy}" r="11"/><text class="rotx" x="${hx}" y="${hy + 5}">⟳</text>`;
+    }
+    hits += `<circle class="hit" data-elem="${e.id}" cx="${mx}" cy="${my}" r="12"/>`;
+  }
+
+  for (const id of state.grounds) {
+    const P = ptOf(id);
+    if (!P) continue;
+    s += L(P.x, P.y, P.x, P.y + 8, "g") + L(P.x - 12, P.y + 8, P.x + 12, P.y + 8, "g")
+       + L(P.x - 8, P.y + 12, P.x + 8, P.y + 12, "g") + L(P.x - 4, P.y + 16, P.x + 4, P.y + 16, "g");
+  }
+  for (const [id, P] of state.points) {
+    const pend = state.pending === id;
+    s += `<circle class="dot${pend ? " pending" : ""}" cx="${P.x}" cy="${P.y}" r="${pend ? 7 : 4}"/>`;
+  }
+  for (const [id, P] of state.points) {
+    s += `<circle class="hit" data-point="${id}" cx="${P.x}" cy="${P.y}" r="14"/>`;
+  }
+  svg.innerHTML = s + hits;
+}
+
+function renderPanel() {
+  const box = $("elements");
+  if (!state.elements.length) { box.innerHTML = `<div style="opacity:.7">No parts yet.</div>`; return; }
+  box.innerHTML = state.elements.map(e => {
+    if (e.type === "wire" || e.type === "ammeter" || e.type === "voltmeter") {
+      return `<div class="row"><b>${label(e)}</b><span style="opacity:.7">${e.type}</span>
+              <button data-del="${e.id}" title="Delete">✕</button></div>`;
+    }
+    const presets = e.type === "resistor" ? R_PRESETS : V_PRESETS;
+    const unit = e.type === "resistor" ? "Ω" : "V";
+    const opts = [...new Set([...presets, e.value])].sort((a, b) => a - b)
+      .map(v => `<option value="${v}" ${v === e.value ? "selected" : ""}>${fmt(v, unit)}</option>`).join("");
+    return `<div class="row"><b>${label(e)}</b>
+            <select data-preset="${e.id}" title="Preset values">${opts}</select>
+            <input data-id="${e.id}" value="${e.value}" title="Custom value, e.g. 4.7k">
+            <button data-del="${e.id}" title="Delete">✕</button></div>`;
+  }).join("");
+}
+
+function hintText() {
+  return state.pending ? "Click a second point (or empty space) to finish. Esc cancels." : HINTS[state.tool];
+}
+
+function refresh(msg) {
+  prune();
+  svg.classList.toggle("anim", $("anim").checked);
+  if ($("live").checked) solveNow(false); else state.sol = null;
+  render();
+  renderPanel();
+  $("hint").textContent = msg || hintText();
+}
+
+// ===================== 5. SOLVER =====================
+// Gauss-Jordan elimination with partial pivoting. Returns null if singular.
+function gauss(A, b) {
+  const n = b.length;
+  const M = A.map((row, i) => [...row, b[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    if (Math.abs(M[p][c]) < 1e-14) return null;
+    [M[c], M[p]] = [M[p], M[c]];
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const f = M[r][c] / M[c][c];
+      if (f !== 0) for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+    }
+  }
+  return M.map((row, i) => row[n] / row[i]);
+}
+
+function solve() {
+  if (!state.grounds.size) return { error: "Place at least one ground (the 0 V reference)." };
+  const parts = state.elements.filter(e => e.type !== "wire" && e.type !== "voltmeter");
+  if (!parts.length) return { error: "Add a source and at least one resistor." };
+
+  // Nodes: union-find over points joined by wires or grounds.
+  const par = new Map();
+  const find = k => {
+    if (!par.has(k)) par.set(k, k);
+    let r = k;
+    while (par.get(r) !== r) r = par.get(r);
+    par.set(k, r);
+    return r;
+  };
+  const uni = (a, b) => par.set(find(a), find(b));
+  for (const g of state.grounds) uni(g, "GND");
+  for (const e of state.elements) if (e.type === "wire") uni(e.a, e.b);
+
+  // Number nodes; ground is 0.
+  const nn = new Map([[find("GND"), 0]]);
+  const num = k => { const r = find(k); if (!nn.has(r)) nn.set(r, nn.size); return nn.get(r); };
+  const br = parts.map(e => ({ e, n1: num(e.a), n2: num(e.b) }));
+
+  for (const b of br) {
+    if ((b.e.type === "source" || b.e.type === "ammeter") && b.n1 === b.n2) return { error: `${label(b.e)} has both ends on one node (shorted ${b.e.type}).` };
+    if (b.e.type === "resistor" && !(b.e.value > 0)) return { error: `${label(b.e)} needs a value above zero.` };
+  }
+
+  // Modified nodal analysis: unknowns are node voltages 1..N, then one current per source.
+  const N = nn.size - 1, srcs = br.filter(b => b.e.type === "source" || b.e.type === "ammeter"), M = N + srcs.length;
+  const A = Array.from({ length: M }, () => new Array(M).fill(0));
+  const z = new Array(M).fill(0);
+  for (const b of br.filter(b => b.e.type === "resistor")) {
+    const g = 1 / b.e.value;
+    if (b.n1) A[b.n1 - 1][b.n1 - 1] += g;
+    if (b.n2) A[b.n2 - 1][b.n2 - 1] += g;
+    if (b.n1 && b.n2) { A[b.n1 - 1][b.n2 - 1] -= g; A[b.n2 - 1][b.n1 - 1] -= g; }
+  }
+  srcs.forEach((b, k) => {
+    const r = N + k;
+    if (b.n1) { A[b.n1 - 1][r] += 1; A[r][b.n1 - 1] += 1; }
+    if (b.n2) { A[b.n2 - 1][r] -= 1; A[r][b.n2 - 1] -= 1; }
+    z[r] = b.e.value;
+  });
+
+  const x = gauss(A, z);
+  if (!x) return { error: "Cannot solve: a part is not connected to ground through a closed path." };
+  const V = n => (n ? x[n - 1] : 0);
+  const I = new Map();
+  let k = 0;
+  for (const b of br) I.set(b.e.id, b.e.type === "resistor" ? (V(b.n1) - V(b.n2)) / b.e.value : x[N + k++]);
+
+  // Report.
+  const mem = new Map();
+  for (const key of par.keys()) {
+    if (key === "GND") continue;
+    const n = nn.get(find(key));
+    if (n === undefined) continue;
+    if (!mem.has(n)) mem.set(n, []);
+    mem.get(n).push("P" + key);
+  }
+  const lines = ["Node voltages (ground = 0 V):"];
+  for (let n = 0; n <= N; n++) {
+    lines.push(`  ${(n ? "n" + n : "GND").padEnd(6)}${fmt(V(n), "V").padEnd(12)}at ${(mem.get(n) || []).join(" ")}`);
+  }
+  lines.push("", "Branch currents (positive = first point → second point):");
+  for (const b of br) lines.push(`  ${label(b.e).padEnd(6)}${fmt(I.get(b.e.id), "A").padEnd(12)}P${b.e.a} → P${b.e.b}`);
+  lines.push("", "Wires are ideal (0 Ω): they merge points into one node, so they have no separate current.");
+  // Voltage across, power, net current per node, and voltmeter readings.
+  const Vab = new Map(), P = new Map(), net = new Array(nn.size).fill(0);
+  for (const b of br) {
+    const v = V(b.n1) - V(b.n2), i = I.get(b.e.id);
+    Vab.set(b.e.id, v);
+    P.set(b.e.id, v * i);            // absorbed power (negative means delivered)
+    net[b.n1] -= i;
+    net[b.n2] += i;
+  }
+  const vm = new Map();
+  for (const e of state.elements) if (e.type === "voltmeter") {
+    const na = nn.get(find(e.a)), nb = nn.get(find(e.b));
+    vm.set(e.id, na === undefined || nb === undefined ? null : V(na) - V(nb));
+  }
+  let delivered = 0, absorbed = 0;
+  for (const b of br) {
+    if (b.e.type === "source") delivered -= P.get(b.e.id);
+    if (b.e.type === "resistor") absorbed += P.get(b.e.id);
+  }
+  if ($("pw").checked) {
+    lines.push("", "Voltage and power per part (P > 0 absorbed, P < 0 delivered):");
+    for (const b of br) lines.push(`  ${label(b.e).padEnd(6)}V=${fmt(Vab.get(b.e.id), "V").padEnd(12)}P=${fmt(P.get(b.e.id), "W")}`);
+    lines.push("", `Power: delivered by sources ${fmt(delivered, "W")}, absorbed by resistors ${fmt(absorbed, "W")}, balance ${fmt(delivered - absorbed, "W")}`);
+    lines.push("", "Net current at each node (KCL, should be 0):");
+    for (let n = 0; n <= N; n++) lines.push(`  ${(n ? "n" + n : "GND").padEnd(6)}${fmt(net[n], "A")}`);
+  }
+  if (br.some(b => b.e.type === "ammeter") || vm.size) {
+    lines.push("", "Meters:");
+    for (const b of br) if (b.e.type === "ammeter") lines.push(`  ${label(b.e).padEnd(6)}reads ${fmt(I.get(b.e.id), "A")}`);
+    for (const e of state.elements) if (e.type === "voltmeter") {
+      const r = vm.get(e.id);
+      lines.push(`  ${label(e).padEnd(6)}reads ${r == null ? "open (not connected to the circuit)" : fmt(r, "V")}`);
+    }
+  }
+  return { V, I, P, Vab, vm, text: lines.join("\n") };
+}
+
+function solveNow(show) {
+  const r = solve();
+  state.sol = r.error ? null : r;
+  if (show || $("live").checked) {
+    const out = $("output");
+    out.classList.toggle("err", !!r.error);
+    out.textContent = r.error || r.text;
+  }
+}
+
+// ===================== 6. POINTER INTERACTION =====================
+const toSvg = e => {
+  const p = svg.createSVGPoint();
+  p.x = e.clientX; p.y = e.clientY;
+  const q = p.matrixTransform(svg.getScreenCTM().inverse());
+  return { x: q.x, y: q.y };
+};
+
+svg.addEventListener("pointerdown", e => {
+  const start = toSvg(e), t = e.target;
+  const pidAttr = t.getAttribute("data-point"), eidAttr = t.getAttribute("data-elem");
+  const rotAttr = t.getAttribute("data-rot");
+  const d = { start, moved: false, orig: null, rot: null, target: t };
+  if (state.tool === "move" && rotAttr !== null) {
+    const el = state.elements.find(x => x.id === +rotAttr);
+    if (el) {
+      const A = ptOf(el.a), B = ptOf(el.b), cx = (A.x + B.x) / 2, cy = (A.y + B.y) / 2;
+      state.sel = el.id;
+      d.rot = { cx, cy, a0: Math.atan2(start.y - cy, start.x - cx), pts: [[el.a, { ...A }], [el.b, { ...B }]] };
+    }
+  } else if (state.tool === "move" && (pidAttr !== null || eidAttr !== null)) {
+    // Touching a terminal or a part selects that part and drags it (both ends).
+    const el = eidAttr !== null ? state.elements.find(x => x.id === +eidAttr) : ownerOf(+pidAttr);
+    if (el) {
+      state.sel = el.id;
+      d.orig = [[el.a, { ...ptOf(el.a) }], [el.b, { ...ptOf(el.b) }]];
+    } else {
+      d.orig = [[+pidAttr, { ...ptOf(+pidAttr) }]];
+    }
+  }
+  state.drag = d;
+  svg.setPointerCapture(e.pointerId);
+});
+
+svg.addEventListener("pointermove", e => {
+  const d = state.drag;
+  if (!d || (!d.orig && !d.rot)) return;
+  const P = toSvg(e);
+  if (d.rot) {
+    const r = d.rot;
+    let deg = (Math.atan2(P.y - r.cy, P.x - r.cx) - r.a0) * 180 / Math.PI;
+    if ($("snap").checked) deg = Math.round(deg / 15) * 15;   // 15° steps when Snap is on
+    if (!d.moved && Math.abs(deg) < 0.5) return;
+    d.moved = true;
+    rotatePts(r.pts, r.cx, r.cy, deg * Math.PI / 180);
+    return refresh();
+  }
+  const dx = P.x - d.start.x, dy = P.y - d.start.y;
+  if (!d.moved && Math.hypot(dx, dy) < 4) return;
+  d.moved = true;
+  for (const [id, o] of d.orig) setPos(id, o.x + dx, o.y + dy);
+  refresh();
+});
+
+svg.addEventListener("pointerup", () => {
+  const d = state.drag;
+  state.drag = null;
+  if (!d) return;
+  if (d.moved) { refresh(); if (state.sel) openInspector(); return; }
+  handleClick(d);
+});
+
+// Rotate points about (cx, cy) by ang radians, from their saved positions.
+function rotatePts(list, cx, cy, ang) {
+  const c = Math.cos(ang), s = Math.sin(ang);
+  for (const [id, o] of list) {
+    const dx = o.x - cx, dy = o.y - cy;
+    const q = clampP(cx + dx * c - dy * s, cy + dx * s + dy * c);
+    const p = ptOf(id);
+    p.x = q.x; p.y = q.y;
+  }
+}
+// The part a terminal belongs to; prefers real parts over wires.
+function ownerOf(id) {
+  return state.elements.find(x => x.type !== "wire" && (x.a === id || x.b === id))
+      || state.elements.find(x => x.a === id || x.b === id) || null;
+}
+
+function handleClick(d) {
+  const t = state.tool, tgt = d.target;
+  const pidAttr = tgt.getAttribute("data-point"), eidAttr = tgt.getAttribute("data-elem");
+  if (eidAttr !== null) {
+    if (t === "erase") return removeElement(+eidAttr);
+    if (t === "move") return selectElement(+eidAttr);
+    return undefined;
+  }
+  if (t === "move") {
+    const own = pidAttr !== null ? ownerOf(+pidAttr) : null;
+    if (own) return selectElement(own.id);
+    state.sel = null; hideInspector(); return refresh();
+  }
+  if (t === "erase") {
+    if (pidAttr !== null) state.grounds.delete(+pidAttr);
+    return refresh();
+  }
+  const id = pidAttr !== null ? +pidAttr : addPoint(d.start.x, d.start.y);
+
+  if (t === "ground") {
+    if (state.grounds.has(id)) state.grounds.delete(id); else state.grounds.add(id);
+    return refresh();
+  }
+  // Two-click placement for wire / resistor / source
+  if (state.pending === null) { state.pending = id; return refresh(); }
+  if (state.pending === id) { state.pending = null; return refresh(); }
+  const err = addElement(t, state.pending, id);
+  state.pending = null;
+  refresh(err);
+}
+
+// ===================== 6b. INSPECTOR =====================
+const insp = document.createElement("div");
+insp.className = "insp";
+document.body.appendChild(insp);
+const defaultColor = t => ({ wire: "#0f172a", resistor: "#0f172a", source: "#0f172a", ammeter: "#0f172a", voltmeter: "#0f172a" })[t];
+
+function selectElement(id) {
+  state.sel = id;
+  state.pending = null;
+  refresh();
+  openInspector();
+}
+function hideInspector() { insp.classList.remove("show"); }
+
+function openInspector() {
+  const e = state.elements.find(x => x.id === state.sel);
+  if (!e) return hideInspector();
+  const presets = e.type === "resistor" ? R_PRESETS : V_PRESETS;
+  const unit = e.type === "resistor" ? "Ω" : "V";
+  const opts = [...new Set([...presets, e.value])].sort((a, b) => a - b)
+    .map(v => `<option value="${v}" ${v === e.value ? "selected" : ""}>${fmt(v, unit)}</option>`).join("");
+  insp.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <strong>${label(e)} · ${e.type}</strong>
+      <button data-act="close" title="Close">✕</button>
+    </div>
+    ${["wire", "ammeter", "voltmeter"].includes(e.type) ? "" : `
+    <div class="row" style="margin:10px 0 0"><b style="width:auto">Value</b>
+      <select data-act="preset">${opts}</select></div>
+    <div class="row"><b style="width:auto">Custom</b>
+      <input data-act="custom" value="${e.value}"></div>`}
+    <div class="row"><b style="width:auto">Color</b>
+      <input type="color" data-act="color" value="${e.color || defaultColor(e.type)}"></div>
+    <div class="btns">
+      <button data-act="flip">⇄ Flip</button>
+      <button data-act="rot">⟳ 90°</button>
+      <button data-act="dup">⧉ Duplicate</button>
+      <button data-act="disc">⛓ Disconnect</button>
+      <button data-act="del" style="color:var(--err)">🗑 Delete</button>
+    </div>`;
+  insp.classList.add("show");
+  placeInspector(e);
+}
+
+// Park the popup beside the selected part, kept inside the viewport.
+function placeInspector(e) {
+  const A = ptOf(e.a), B = ptOf(e.b), m = svg.getScreenCTM();
+  const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2;
+  const sx = m.a * mx + m.c * my + m.e, sy = m.b * mx + m.d * my + m.f;
+  const w = insp.offsetWidth || 250, h = insp.offsetHeight || 200;
+  insp.style.left = Math.min(innerWidth - w - 8, Math.max(8, sx + 28)) + "px";
+  insp.style.top = Math.min(innerHeight - h - 8, Math.max(8, sy - h / 2)) + "px";
+}
+
+insp.addEventListener("click", e => {
+  const act = e.target.dataset.act;
+  if (act === "close") { state.sel = null; hideInspector(); return refresh(); }
+  if (act === "disc") return disconnectSel();
+  const el = state.elements.find(x => x.id === state.sel);
+  if (!el || !act) return;
+  if (act === "del") { state.sel = null; hideInspector(); return removeElement(el.id); }
+  if (act === "flip") { [el.a, el.b] = [el.b, el.a]; return refresh(); }
+  if (act === "rot") {
+    const A = ptOf(el.a), B = ptOf(el.b), cx = (A.x + B.x) / 2, cy = (A.y + B.y) / 2;
+    rotatePts([[el.a, { ...A }], [el.b, { ...B }]], cx, cy, Math.PI / 2);
+    return refresh();
+  }
+  if (act === "dup") {
+    const A = ptOf(el.a), B = ptOf(el.b), off = 40;
+    const a = addPoint(A.x + off, A.y + off), b = addPoint(B.x + off, B.y + off);
+    const err = addElement(el.type, a, b);
+    if (!err) {
+      const n = state.elements[state.elements.length - 1];
+      n.value = el.value; n.color = el.color;
+      state.sel = n.id;
+    }
+    refresh(err);
+    openInspector();
+  }
+});
+
+insp.addEventListener("change", e => {
+  const act = e.target.dataset.act, el = state.elements.find(x => x.id === state.sel);
+  if (!el) return;
+  if (act === "preset" || act === "custom") {
+    const v = parseValue(e.target.value);
+    if (!Number.isFinite(v)) return refresh("Enter a number, for example 4.7k or 10.");
+    el.value = v;
+    refresh();
+    openInspector();
+  } else if (act === "color") {
+    el.color = e.target.value;
+    refresh();
+  }
+});
+
+// ===================== 7. ANIMATION =====================
+// Dashes travel along each branch in the current's direction; speed scales with |I|.
+const flowOff = new Map();
+let lastT = performance.now();
+function tick(now) {
+  const dt = Math.min(0.1, (now - lastT) / 1000);
+  lastT = now;
+  if ($("anim").checked && state.sol) {
+    const I = state.sol.I;
+    let max = 0;
+    for (const v of I.values()) max = Math.max(max, Math.abs(v));
+    if (max > 0) {
+      for (const [id, i] of I) {
+        if (Math.abs(i) < max * 1e-6) continue;
+        const off = ((flowOff.get(id) || 0) - Math.sign(i) * (12 + 80 * Math.abs(i) / max) * dt) % 18;
+        flowOff.set(id, off);
+        const el = svg.querySelector(`[data-flow="${id}"]`);
+        if (el) el.setAttribute("stroke-dashoffset", off.toFixed(2));
+      }
+    }
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+// ===================== 8. UI WIRING =====================
+function loadExample() {
+  state.elements = []; state.grounds = new Set(); state.points = new Map();
+  state.pending = null; state.pid = 1; state.sol = null;
+  state.sel = null; hideInspector();
+  const [A, B, C, D, E] = [[200, 160], [480, 160], [760, 160], [760, 400], [200, 400]]
+    .map(([x, y]) => addPoint(x, y));
+  addElement("source", A, E);     // + at top-left, − at bottom-left
+  addElement("resistor", A, B);
+  addElement("resistor", B, C);
+  addElement("wire", C, D);
+  addElement("wire", D, E);
+  state.grounds.add(E);
+  refresh();
+  solveNow(true);
+}
+
+document.querySelectorAll("[data-tool]").forEach(btn => btn.addEventListener("click", () => {
+  state.tool = btn.dataset.tool;
+  state.pending = null;
+  document.querySelectorAll("[data-tool]").forEach(b => b.classList.toggle("active", b === btn));
+  refresh();
+}));
+
+$("elements").addEventListener("change", e => {
+  const t = e.target;
+  const id = +(t.dataset.id || t.dataset.preset);
+  const el = state.elements.find(x => x.id === id);
+  if (!el) return;
+  const v = parseValue(t.value);
+  if (!Number.isFinite(v)) return refresh("Enter a number, for example 4.7k or 10.");
+  el.value = v;
+  refresh();
+});
+$("elements").addEventListener("click", e => {
+  const id = e.target.dataset.del;
+  if (id) removeElement(+id);
+});
+
+// Detach the selected part: any terminal it shares with another part gets its own point, nudged away so the part visibly separates.
+function disconnectSel() {
+  const el = state.elements.find(x => x.id === state.sel);
+  if (!el) return refresh("Touch a part first, then press Disconnect.");
+  for (const k of ["a", "b"]) {
+    const id = el[k], P = ptOf(id);
+    const shared = state.grounds.has(id) || state.elements.some(x => x !== el && (x.a === id || x.b === id));
+    if (!shared) continue;
+    const nid = state.pid++;
+    state.points.set(nid, clampP(P.x + 30, P.y + 30));
+    el[k] = nid;
+  }
+  refresh("Part disconnected. Drag it, or wire its terminals again.");
+  openInspector();
+}
+$("disconnect").addEventListener("click", disconnectSel);
+
+$("example").addEventListener("click", loadExample);
+$("clear").addEventListener("click", () => {
+  state.elements = []; state.grounds = new Set(); state.points = new Map();
+  state.pending = null; state.sol = null; state.sel = null; hideInspector();
+  $("output").textContent = "Press Run to solve.";
+  refresh();
+});
+$("run").addEventListener("click", () => solveNow(true));
+["snap", "live", "anim", "pw"].forEach(id => $(id).addEventListener("change", () => refresh()));
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { state.pending = null; state.sel = null; hideInspector(); refresh(); }
+});
+
+loadExample();
+</script>
+</body>
+</html>
