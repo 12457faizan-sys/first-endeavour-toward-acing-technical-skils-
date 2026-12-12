@@ -1,2 +1,2 @@
 # first-endeavour-toward-acing-technical-skils-
-my repo encompasses the making of dc circuit simulator. as it is first one so it contains intial steps.
+My repo encompasses the making of the DC circuit simulator. It is the first one so it contains intial steps only.
